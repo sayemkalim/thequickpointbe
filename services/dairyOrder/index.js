@@ -169,7 +169,10 @@ class DairyOrderService {
           hasOutletReservation = true;
         } else {
           // Not available at outlet!
-          if (resolvedProduct?.isDairy) {
+          const isGhee = productName.toLowerCase().includes("ghee");
+          const isPerishableDairy = resolvedProduct?.isDairy && !isGhee && resolvedProduct?.pan_delivery !== true;
+
+          if (isPerishableDairy) {
             throw new Error(
               `"${productName}" is out of stock at this outlet for takeaway.`
             );
@@ -181,10 +184,14 @@ class DairyOrderService {
         }
       } else {
         // --- HOME DELIVERY FLOW ---
-        // Rule 1: Dairy products (isDairy: true) can NEVER be ordered via Home Delivery!
-        if (resolvedProduct?.isDairy) {
+        // Rule 1: Fresh perishable dairy products (Raw milk, fresh curd, fresh paneer) can NEVER be ordered via Home Delivery!
+        // Ghee is shelf-stable and supported for PAN Home Delivery.
+        const isGhee = productName.toLowerCase().includes("ghee");
+        const isPerishableDairy = resolvedProduct?.isDairy && !isGhee && resolvedProduct?.pan_delivery !== true;
+
+        if (isPerishableDairy) {
           throw new Error(
-            `"${productName}" is a fresh dairy product and is only available for Store Takeaway (Pickup). Home delivery is not supported.`
+            `"${productName}" is a fresh perishable dairy product and is only available for Store Takeaway (Pickup). Home delivery is not supported.`
           );
         }
 
