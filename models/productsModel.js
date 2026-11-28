@@ -148,6 +148,15 @@ const ProductSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    pan_delivery: {
+      type: Boolean,
+      default: true,
+      index: true,
+    },
+    is_pan_delivery: {
+      type: Boolean,
+      default: true,
+    },
     is_takeaway_available: {
       type: Boolean,
       default: true,

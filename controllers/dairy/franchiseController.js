@@ -44,16 +44,17 @@ const scanOutletQr = asyncHandler(async (req, res) => {
   const { token } = req.params;
 
   try {
-    const outlet = await FranchiseService.getByQrToken(token);
+    let outlet = await FranchiseService.getByQrToken(token);
+    outlet = await FranchiseService.ensureValidQr(outlet.toObject ? outlet.toObject() : outlet);
     return res.status(200).json(
       new ApiResponse(
         200,
         {
           outlet,
-          isQrLocked: true,
+          isQrLocked: false,
           pickupAddress: outlet.address,
         },
-        `Connected to ${outlet.name}. Outlet selection locked.`,
+        `Connected to ${outlet.name}. Store connected.`,
         true
       )
     );
@@ -63,16 +64,41 @@ const scanOutletQr = asyncHandler(async (req, res) => {
 });
 
 /**
- * Public: List all active outlets
+ * Public & Admin: List outlets with optional status & search filter
  */
 const listOutlets = asyncHandler(async (req, res) => {
-  const outlets = await Franchise.find({ status: "active" })
+  const { search, isActive, status } = req.query;
+  const filter = {};
+
+  if (status && status !== "all") {
+    filter.status = status;
+  } else if (isActive !== undefined && isActive !== "all" && isActive !== "") {
+    filter.status = isActive === "true" || isActive === true ? "active" : "inactive";
+  } else if (!req.admin && !status && isActive === undefined) {
+    // If called unauthenticated by public customer app without params, default to active
+    filter.status = "active";
+  }
+
+  if (search && String(search).trim()) {
+    const s = String(search).trim();
+    filter.$or = [
+      { name: { $regex: s, $options: "i" } },
+      { code: { $regex: s, $options: "i" } },
+      { "address.city": { $regex: s, $options: "i" } },
+    ];
+  }
+
+  const outlets = await Franchise.find(filter)
     .select("-ownerAdmin")
     .sort({ name: 1 })
     .lean();
 
+  const sanitizedOutlets = await Promise.all(
+    outlets.map((outlet) => FranchiseService.ensureValidQr(outlet))
+  );
+
   return res.status(200).json(
-    new ApiResponse(200, outlets, "Outlets fetched successfully", true)
+    new ApiResponse(200, sanitizedOutlets, "Outlets fetched successfully", true)
   );
 });
 
@@ -80,10 +106,11 @@ const listOutlets = asyncHandler(async (req, res) => {
  * Public: Get single outlet by ID
  */
 const getOutletById = asyncHandler(async (req, res) => {
-  const outlet = await Franchise.findById(req.params.id).lean();
+  let outlet = await Franchise.findById(req.params.id).lean();
   if (!outlet) {
     return res.status(404).json(new ApiResponse(404, null, "Outlet not found", false));
   }
+  outlet = await FranchiseService.ensureValidQr(outlet);
   return res.status(200).json(new ApiResponse(200, outlet, "Outlet details fetched", true));
 });
 

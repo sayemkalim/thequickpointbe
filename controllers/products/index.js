@@ -539,10 +539,16 @@ const createProduct = asyncHandler(async (req, res) => {
     }
   }
 
-  const isDeliveryAvailable =
-    req.body.is_delivery_available !== undefined
-      ? Boolean(req.body.is_delivery_available === true || req.body.is_delivery_available === "true")
-      : true;
+  const panDelivery =
+    req.body.pan_delivery !== undefined
+      ? Boolean(req.body.pan_delivery === true || req.body.pan_delivery === "true")
+      : (req.body.is_pan_delivery !== undefined
+        ? Boolean(req.body.is_pan_delivery === true || req.body.is_pan_delivery === "true")
+        : (req.body.is_delivery_available !== undefined
+          ? Boolean(req.body.is_delivery_available === true || req.body.is_delivery_available === "true")
+          : true));
+
+  const isDeliveryAvailable = panDelivery;
 
   const isTakeawayAvailable =
     req.body.is_takeaway_available !== undefined
@@ -555,6 +561,8 @@ const createProduct = asyncHandler(async (req, res) => {
     dairyCategory,
     unit,
     fulfillment_modes: fulfillmentModes,
+    pan_delivery: panDelivery,
+    is_pan_delivery: panDelivery,
     is_delivery_available: isDeliveryAvailable,
     is_takeaway_available: isTakeawayAvailable,
     images: imageUrls,
@@ -821,10 +829,16 @@ const updateProduct = asyncHandler(async (req, res) => {
     }
   }
 
-  const isDeliveryAvailableUpdated =
-    req.body.is_delivery_available !== undefined
-      ? Boolean(req.body.is_delivery_available === true || req.body.is_delivery_available === "true")
-      : (product.is_delivery_available ?? true);
+  const panDeliveryUpdated =
+    req.body.pan_delivery !== undefined
+      ? Boolean(req.body.pan_delivery === true || req.body.pan_delivery === "true")
+      : (req.body.is_pan_delivery !== undefined
+        ? Boolean(req.body.is_pan_delivery === true || req.body.is_pan_delivery === "true")
+        : (req.body.is_delivery_available !== undefined
+          ? Boolean(req.body.is_delivery_available === true || req.body.is_delivery_available === "true")
+          : (product.pan_delivery ?? product.is_delivery_available ?? true)));
+
+  const isDeliveryAvailableUpdated = panDeliveryUpdated;
 
   const isTakeawayAvailableUpdated =
     req.body.is_takeaway_available !== undefined
@@ -837,6 +851,8 @@ const updateProduct = asyncHandler(async (req, res) => {
     dairyCategory: dairyCategoryUpdated,
     ...(req.body.unit !== undefined ? { unit: req.body.unit ? String(req.body.unit).trim() : null } : {}),
     fulfillment_modes: fulfillmentModesUpdated,
+    pan_delivery: panDeliveryUpdated,
+    is_pan_delivery: panDeliveryUpdated,
     is_delivery_available: isDeliveryAvailableUpdated,
     is_takeaway_available: isTakeawayAvailableUpdated,
     images: productImages,

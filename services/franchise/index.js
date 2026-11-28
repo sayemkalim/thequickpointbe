@@ -413,6 +413,65 @@ class FranchiseService {
     await franchise.save();
     return franchise;
   }
+
+  /**
+   * Ensures an outlet has a valid QR code pointing to production frontend, repairing any legacy example.com links
+   */
+  async ensureValidQr(outlet) {
+    if (!outlet) return outlet;
+    const targetBase = (
+      process.env.STORE_FRONTEND_URL ||
+      process.env.FRONTEND_URL ||
+      "https://www.thequickpoint.com"
+    ).replace(/\/+$/, "");
+
+    const cleanBase = targetBase.includes("example.com")
+      ? "https://www.thequickpoint.com"
+      : targetBase;
+
+    const qrToken =
+      outlet.qrToken ||
+      `OUT_${outlet.code || "QP"}_${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+
+    const expectedPublicUrl = `${cleanBase}/store/${qrToken}`;
+
+    const needsFix =
+      !outlet.qrPublicUrl ||
+      outlet.qrPublicUrl.includes("example.com") ||
+      !outlet.qrCodeUrl ||
+      outlet.qrToken !== qrToken;
+
+    if (needsFix) {
+      try {
+        const qrCodeDataUrl = await QRCode.toDataURL(expectedPublicUrl, {
+          errorCorrectionLevel: "H",
+          type: "image/png",
+          margin: 2,
+          width: 300,
+        });
+
+        outlet.qrToken = qrToken;
+        outlet.qrPublicUrl = expectedPublicUrl;
+        outlet.qrCodeUrl = qrCodeDataUrl;
+
+        // Asynchronously update MongoDB so it's permanently fixed in the database
+        Franchise.updateOne(
+          { _id: outlet._id },
+          {
+            $set: {
+              qrToken,
+              qrPublicUrl: expectedPublicUrl,
+              qrCodeUrl: qrCodeDataUrl,
+            },
+          }
+        ).catch((err) => console.error("Error auto-fixing franchise QR in DB:", err.message));
+      } catch (qrErr) {
+        console.error("Failed to generate QR data URL:", qrErr.message);
+      }
+    }
+
+    return outlet;
+  }
 }
 
 module.exports = new FranchiseService();

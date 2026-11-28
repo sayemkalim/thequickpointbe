@@ -157,6 +157,12 @@ class DairyOrderService {
       if (isPickup) {
         // --- TAKEAWAY / PICKUP FLOW ---
         // Both isDairy: true and isDairy: false can be taken away if available in the chosen outlet's inventory.
+        if (resolvedProduct?.is_takeaway_available === false) {
+          throw new Error(
+            `"${productName}" is not available for Store Takeaway. Please switch to PAN Delivery.`
+          );
+        }
+
         if (outletAvailable >= qty) {
           // Stock available - DO NOT reserve yet! Reservation happens only after payment confirmation.
           orderItems[i].inventorySource = "outlet";
@@ -169,7 +175,7 @@ class DairyOrderService {
             );
           } else {
             throw new Error(
-              `"${productName}" is out of stock at this outlet for takeaway. Please switch to Home Delivery.`
+              `"${productName}" is out of stock at this outlet for takeaway. Please switch to PAN Delivery.`
             );
           }
         }
@@ -179,6 +185,12 @@ class DairyOrderService {
         if (resolvedProduct?.isDairy) {
           throw new Error(
             `"${productName}" is a fresh dairy product and is only available for Store Takeaway (Pickup). Home delivery is not supported.`
+          );
+        }
+
+        if (resolvedProduct?.pan_delivery === false && resolvedProduct?.is_delivery_available === false) {
+          throw new Error(
+            `"${productName}" is not available for PAN Delivery / Home Delivery.`
           );
         }
 
