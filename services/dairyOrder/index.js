@@ -756,6 +756,17 @@ class DairyOrderService {
 
         const qtyAfter = currentInv ? Number(currentInv.quantity_on_hand || 0) : 0;
         const qtyBefore = qtyAfter + qty;
+        const lineTotal = Number(item.discounted_total_amount || item.total_amount || 0);
+        const unitPrice =
+          qty > 0 && lineTotal > 0
+            ? lineTotal / qty
+            : Number(
+                item.discounted_price ||
+                  item.price ||
+                  item.product?.discounted_price ||
+                  item.product?.price ||
+                  0
+              );
 
         await OutletStockLog.create({
           franchise: updatedOrder.franchise,
@@ -764,6 +775,8 @@ class DairyOrderService {
           sku: itemSku,
           quantity: qty,
           type: "online_sale",
+          unit_price: unitPrice,
+          total_amount: lineTotal || unitPrice * qty,
           quantity_before: qtyBefore,
           quantity_after: qtyAfter,
           reason: `Online order #${updatedOrder.orderNumber} picked up via OTP`,

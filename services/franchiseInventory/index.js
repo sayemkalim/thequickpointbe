@@ -555,13 +555,21 @@ class FranchiseInventoryService {
             product: prodId,
           });
           if (!exists) {
+            const qty = Number(itm.quantity || 1);
+            const lineTotal = Number(itm.discounted_total_amount || itm.total_amount || 0);
+            const unitPrice =
+              qty > 0 && lineTotal > 0
+                ? lineTotal / qty
+                : Number(itm.product?.discounted_price || itm.product?.price || 0);
             await OutletStockLog.create({
               franchise: ord.franchise,
               product: prodId,
               variant_sku: itm.variant_sku || null,
               sku: itm.product?.sku || "",
-              quantity: itm.quantity,
+              quantity: qty,
               type: "online_sale",
+              unit_price: unitPrice,
+              total_amount: lineTotal || unitPrice * qty,
               order: ord._id,
               order_number: ord.orderNumber,
               customer_name: ord.guestInfo?.name || ord.address?.name || "App Customer",
@@ -669,22 +677,30 @@ class FranchiseInventoryService {
       matchQuery.franchise = new mongoose.Types.ObjectId(franchiseId);
     }
 
+    const parseISTDate = (dStr, isEnd = false) => {
+      if (!dStr) return null;
+      const trimmed = String(dStr).trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+        return new Date(`${trimmed}T${isEnd ? "23:59:59.999" : "00:00:00.000"}+05:30`);
+      }
+      const d = new Date(trimmed);
+      if (isEnd) d.setHours(23, 59, 59, 999);
+      else d.setHours(0, 0, 0, 0);
+      return d;
+    };
+
     let s = null;
     let e = null;
 
     if (date) {
-      s = new Date(date);
-      s.setHours(0, 0, 0, 0);
-      e = new Date(date);
-      e.setHours(23, 59, 59, 999);
+      s = parseISTDate(date, false);
+      e = parseISTDate(date, true);
     } else {
       if (startDate) {
-        s = new Date(startDate);
-        s.setHours(0, 0, 0, 0);
+        s = parseISTDate(startDate, false);
       }
       if (endDate) {
-        e = new Date(endDate);
-        e.setHours(23, 59, 59, 999);
+        e = parseISTDate(endDate, true);
       }
     }
 
@@ -697,29 +713,84 @@ class FranchiseInventoryService {
     const dailyRows = await OutletStockLog.aggregate([
       { $match: matchQuery },
       {
-        $group: {
-          _id: {
-            $dateToString: { format: "%Y-%m-%d", date: "$createdAt" },
-          },
-          total_revenue: {
-            $sum: {
-              $ifNull: [
-                "$total_amount",
-                { $multiply: ["$quantity", { $ifNull: ["$unit_price", 0] }] },
-              ],
+        $lookup: {
+          from: "products",
+          localField: "product",
+          foreignField: "_id",
+          as: "prodDoc",
+        },
+      },
+      {
+        $unwind: {
+          path: "$prodDoc",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+      {
+        $addFields: {
+          matchedVariant: {
+            $first: {
+              $filter: {
+                input: { $ifNull: ["$prodDoc.variants", []] },
+                as: "v",
+                cond: { $eq: ["$$v.sku", "$variant_sku"] },
+              },
             },
           },
+        },
+      },
+      {
+        $addFields: {
+          productFallbackPrice: {
+            $cond: [
+              { $gt: [{ $ifNull: [{ $toDouble: "$matchedVariant.discounted_price" }, 0] }, 0] },
+              { $toDouble: "$matchedVariant.discounted_price" },
+              {
+                $cond: [
+                  { $gt: [{ $ifNull: [{ $toDouble: "$matchedVariant.price" }, 0] }, 0] },
+                  { $toDouble: "$matchedVariant.price" },
+                  {
+                    $cond: [
+                      { $gt: [{ $ifNull: [{ $toDouble: "$prodDoc.discounted_price" }, 0] }, 0] },
+                      { $toDouble: "$prodDoc.discounted_price" },
+                      { $ifNull: [{ $toDouble: "$prodDoc.price" }, 0] },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+      {
+        $addFields: {
+          resolvedAmount: {
+            $cond: [
+              { $gt: [{ $ifNull: [{ $toDouble: "$total_amount" }, 0] }, 0] },
+              { $toDouble: "$total_amount" },
+              {
+                $cond: [
+                  { $gt: [{ $ifNull: [{ $toDouble: "$unit_price" }, 0] }, 0] },
+                  { $multiply: ["$quantity", { $toDouble: "$unit_price" }] },
+                  { $multiply: ["$quantity", "$productFallbackPrice"] },
+                ],
+              },
+            ],
+          },
+        },
+      },
+      {
+        $group: {
+          _id: {
+            $dateToString: { format: "%Y-%m-%d", date: "$createdAt", timezone: "+05:30" },
+          },
+          total_revenue: { $sum: "$resolvedAmount" },
           total_pcs: { $sum: "$quantity" },
           online_revenue: {
             $sum: {
               $cond: [
                 { $in: ["$type", ["online_sale", "online_pickup"]] },
-                {
-                  $ifNull: [
-                    "$total_amount",
-                    { $multiply: ["$quantity", { $ifNull: ["$unit_price", 0] }] },
-                  ],
-                },
+                "$resolvedAmount",
                 0,
               ],
             },
@@ -735,16 +806,7 @@ class FranchiseInventoryService {
           },
           offline_revenue: {
             $sum: {
-              $cond: [
-                { $eq: ["$type", "counter_sale"] },
-                {
-                  $ifNull: [
-                    "$total_amount",
-                    { $multiply: ["$quantity", { $ifNull: ["$unit_price", 0] }] },
-                  ],
-                },
-                0,
-              ],
+              $cond: [{ $eq: ["$type", "counter_sale"] }, "$resolvedAmount", 0],
             },
           },
           offline_pcs: {
