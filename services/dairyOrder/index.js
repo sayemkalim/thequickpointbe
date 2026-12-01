@@ -250,9 +250,8 @@ class DairyOrderService {
     );
     const orderNumber = counter.seq;
 
-    // 4. Generate Pickup OTP (valid for 24 hours)
+    // 4. Generate Pickup OTP (valid until order is picked up / delivered)
     const pickupOtp = this.generatePickupOtp();
-    const pickupOtpExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
     // Format delivery address with street and normalized fields
     let formattedAddress = null;
@@ -375,7 +374,7 @@ class DairyOrderService {
       paymentMode: "ONLINE",
       pickupStatus: fulfillmentType === "delivery" ? "ready_for_pickup" : "pending",
       pickupOtp: fulfillmentType === "delivery" ? null : pickupOtp,
-      pickupOtpExpires: fulfillmentType === "delivery" ? null : pickupOtpExpires,
+      pickupOtpExpires: null,
     });
 
     // 7. Calculate immutable commission snapshot
@@ -691,8 +690,8 @@ class DairyOrderService {
       }
     }
 
-    // 2. Check if already picked up (Duplicate Pickup Prevention)
-    if (order.pickupStatus === "picked_up") {
+    // 2. Check if already picked up / delivered (Duplicate Pickup Prevention)
+    if (order.pickupStatus === "picked_up" || order.status === "delivered") {
       return {
         alreadyPickedUp: true,
         success: false,
@@ -701,17 +700,13 @@ class DairyOrderService {
       };
     }
 
-    // 3. Verify OTP
+    // 3. Verify OTP (valid until order is picked up / delivered)
     if (order.pickupOtp !== String(otp).trim()) {
       throw new Error("Invalid Pickup OTP. Please check and try again.");
     }
 
-    // Check OTP expiry
-    if (order.pickupOtpExpires && new Date() > new Date(order.pickupOtpExpires)) {
-      throw new Error("Pickup OTP has expired. Please contact outlet support.");
-    }
-
     // 4. Atomic Pickup Status Update
+    const now = new Date();
     const updatedOrder = await Order.findOneAndUpdate(
       {
         _id: order._id,
@@ -721,8 +716,9 @@ class DairyOrderService {
         $set: {
           pickupStatus: "picked_up",
           status: "delivered",
-          pickedUpAt: new Date(),
+          pickedUpAt: now,
           pickedUpByStaff: staffAdmin._id,
+          pickupOtpExpires: now,
         },
       },
       { new: true }
