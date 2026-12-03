@@ -14,6 +14,7 @@ const Coupon = require("../../models/couponModel");
 const CouponService = require("../coupon/index");
 const User = require("../../models/userModel");
 const { RewardService, REWARD_CONFIG } = require("../reward/rewardService");
+const PushNotificationService = require("../pushNotification");
 
 class DairyOrderService {
   /**
@@ -611,6 +612,13 @@ class DairyOrderService {
       } catch (rewardErr) {
         console.warn("Failed to process order rewards in confirmOrderPayment:", rewardErr.message);
       }
+
+      // Send Push Notification for confirmed order
+      PushNotificationService.sendOrderStatusNotification(order, "confirmed", {
+        outletName,
+      }).catch((pushErr) =>
+        console.warn("Push notification error in confirmOrderPayment:", pushErr.message)
+      );
     }
 
     return order;
@@ -653,6 +661,15 @@ class DairyOrderService {
       order.paymentStatus = "cancelled";
     }
     await order.save();
+
+    if (order.user) {
+      PushNotificationService.sendOrderStatusNotification(order, "cancelled", {
+        reason,
+      }).catch((pushErr) =>
+        console.warn("Push notification error in cancelDairyOrder:", pushErr.message)
+      );
+    }
+
     return order;
   }
 
@@ -815,6 +832,15 @@ class DairyOrderService {
       } catch (smsErr) {
         console.error("Pickup confirmation SMS error:", smsErr.message);
       }
+    }
+
+    // 8. Send Customer Push Notification for Order Picked Up / Delivered
+    if (updatedOrder.user) {
+      PushNotificationService.sendOrderStatusNotification(updatedOrder, "delivered", {
+        outletName,
+      }).catch((pushErr) =>
+        console.warn("Push notification error in verifyPickupOtp:", pushErr.message)
+      );
     }
 
     return {

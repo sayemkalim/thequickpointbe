@@ -31,6 +31,7 @@ const bannerRoutes = require("./routes/banner/index.js");
 const secondBannerRoutes = require("./routes/secondBanner/index.js");
 const marqueeRoutes = require("./routes/marquee/index.js");
 const rewardRoutes = require("./routes/reward/rewardRoutes.js");
+const notificationRoutes = require("./routes/notifications/index.js");
 
 // Multi-Outlet Dairy Platform Routes
 const dairyFranchiseRoutes = require("./routes/dairy/franchiseRoutes.js");
@@ -90,6 +91,7 @@ app.use("/api/second_banner", secondBannerRoutes);
 app.use("/api/marquee", marqueeRoutes);
 app.use("/api/reward", rewardRoutes);
 app.use("/api/user/rewards", rewardRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 // Multi-Outlet Dairy Routes
 app.use("/api/dairy/outlets", dairyFranchiseRoutes);

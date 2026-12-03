@@ -28,6 +28,7 @@ const Inventory = require("../../models/inventoryModel");
 const DairyOrderService = require("../../services/dairyOrder/index");
 const razorpay = require("../../config/razorpay");
 const InventoryService = require("../../services/inventory/index.js");
+const PushNotificationService = require("../../services/pushNotification");
 const CouponService = require("../../services/coupon/index.js");
 const { getAvailableStock } = require("../../utils/inventory/getAvailableStock.js");
 const {
@@ -1214,6 +1215,19 @@ const updateOrderStatus = asyncHandler(async (req, res) => {
     }
   }
   await order.save();
+
+  // Send Push Notification on order status change
+  if (
+    previousStatus !== normalizedStatus &&
+    order.user &&
+    ["confirmed", "processing", "shipped", "out_for_delivery", "delivered", "cancelled"].includes(normalizedStatus)
+  ) {
+    PushNotificationService.sendOrderStatusNotification(order, normalizedStatus, {
+      reason: req.body.reason || req.body.notes || "",
+    }).catch((pushErr) =>
+      console.warn("Push notification error in updateOrderStatus:", pushErr.message)
+    );
+  }
 
   // Restore inventory asynchronously if the order was cancelled, refunded, or returned
   if (
@@ -5662,6 +5676,18 @@ const handleShiprocketWebhook = asyncHandler(async (req, res) => {
     }
 
     await order.save();
+
+    // Send Push Notification on Shiprocket status update
+    if (
+      order.user &&
+      ["shipped", "out_for_delivery", "delivered", "cancelled"].includes(mappedInternalStatus)
+    ) {
+      PushNotificationService.sendOrderStatusNotification(order, mappedInternalStatus, {
+        courierName: order.shipping?.courierName || courier_name || "",
+      }).catch((pushErr) =>
+        console.warn("Push notification error in Shiprocket webhook:", pushErr.message)
+      );
+    }
 
     // Send customer update emails asynchronously
     const user = order.user ? await User.findById(order.user) : null;

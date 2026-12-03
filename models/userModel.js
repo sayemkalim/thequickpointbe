@@ -30,6 +30,19 @@ const UserSchema = new mongoose.Schema(
     mobileOtpExpires: { type: Date, default: null },
     mobileOtpAttempts: { type: Number, default: 0 },
     mobileOtpWindowStart: { type: Date, default: null },
+    // Firebase Cloud Messaging (FCM) device tokens for Push Notifications
+    fcmTokens: [
+      {
+        token: { type: String, required: true },
+        platform: {
+          type: String,
+          enum: ["android", "ios", "web"],
+          default: "android",
+        },
+        deviceId: { type: String, default: "" },
+        updatedAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   { timestamps: true }
 );
