@@ -1,8 +1,8 @@
 const User = require("../../models/userModel");
 const Notification = require("../../models/notificationModel");
 const PushNotificationService = require("../../services/pushNotification");
-const ApiResponse = require("../../utils/apiResponse");
-const { asyncHandler } = require("../../utils/asyncHandler");
+const ApiResponse = require("../../utils/ApiResponse");
+const { asyncHandler } = require("../../common/asyncHandler");
 
 /**
  * POST /api/notifications/register-token
