@@ -255,6 +255,24 @@ const googleLogin = asyncHandler(async (req, res) => {
   }
 });
 
+const DUMMY_TEST_PHONES = new Set(["9999999999", "999999999"]);
+const DUMMY_TEST_OTP = "684219";
+
+const resolveNormalizedPhone = (phoneNumber) => {
+  const cleanPhone = String(phoneNumber || "").replace(/\D/g, "");
+  if (DUMMY_TEST_PHONES.has(cleanPhone)) {
+    return { phone: cleanPhone, isDummyTestPhone: true };
+  }
+  const last10 = cleanPhone.slice(-10);
+  if (DUMMY_TEST_PHONES.has(last10)) {
+    return { phone: last10, isDummyTestPhone: true };
+  }
+  return {
+    phone: cleanPhone.length >= 10 ? last10 : null,
+    isDummyTestPhone: false,
+  };
+};
+
 /**
  * Mobile OTP Step 1: Send 6-digit OTP via SMS to customer's mobile number
  */
@@ -267,19 +285,22 @@ const sendMobileOtp = asyncHandler(async (req, res) => {
       .json(new ApiResponse(400, null, "Phone number is required", false));
   }
 
-  const cleanPhone = String(phoneNumber).replace(/\D/g, "");
-  if (cleanPhone.length < 10) {
+  const { phone, isDummyTestPhone } = resolveNormalizedPhone(phoneNumber);
+  if (!phone) {
     return res
       .status(400)
       .json(new ApiResponse(400, null, "Valid 10-digit mobile number is required", false));
   }
 
-  const phone = cleanPhone.slice(-10);
-
-  // Generate 6-digit OTP (secure random or fixed for automated tests)
-  const otp = process.env.NODE_ENV === "test" && req.headers["x-test-fixed-otp"]
-    ? "123456"
-    : Math.floor(100000 + Math.random() * 900000).toString();
+  // Generate 6-digit OTP (fixed for dummy test account / automated tests)
+  let otp;
+  if (isDummyTestPhone) {
+    otp = DUMMY_TEST_OTP;
+  } else if (process.env.NODE_ENV === "test" && req.headers["x-test-fixed-otp"]) {
+    otp = "123456";
+  } else {
+    otp = Math.floor(100000 + Math.random() * 900000).toString();
+  }
 
   const otpExpires = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
@@ -295,15 +316,17 @@ const sendMobileOtp = asyncHandler(async (req, res) => {
   user.mobileOtpAttempts = 0;
   await user.save();
 
-  // Send SMS via WebzMedia Token Key API
-  const SmsService = require("../../../services/sms/index");
-  try {
-    await SmsService.sendLoginOtp({
-      phone,
-      otp,
-    });
-  } catch (smsErr) {
-    console.error("Failed to deliver OTP SMS:", smsErr.message);
+  // Send SMS via WebzMedia Token Key API (skip SMS gateway for dummy test number)
+  if (!isDummyTestPhone) {
+    const SmsService = require("../../../services/sms/index");
+    try {
+      await SmsService.sendLoginOtp({
+        phone,
+        otp,
+      });
+    } catch (smsErr) {
+      console.error("Failed to deliver OTP SMS:", smsErr.message);
+    }
   }
 
   return res.status(200).json(
@@ -328,30 +351,47 @@ const verifyMobileOtp = asyncHandler(async (req, res) => {
       .json(new ApiResponse(400, null, "Phone number and OTP are required", false));
   }
 
-  const cleanPhone = String(phoneNumber).replace(/\D/g, "");
-  const phone = cleanPhone.slice(-10);
-
-  const user = await User.findOne({ phone });
-  if (!user || !user.mobileOtp) {
+  const { phone, isDummyTestPhone } = resolveNormalizedPhone(phoneNumber);
+  if (!phone) {
     return res
       .status(400)
-      .json(new ApiResponse(400, null, "No OTP request found for this phone number. Please request a new OTP.", false));
+      .json(new ApiResponse(400, null, "Valid 10-digit mobile number is required", false));
   }
 
-  if (new Date() > new Date(user.mobileOtpExpires)) {
-    return res
-      .status(400)
-      .json(new ApiResponse(400, null, "OTP has expired. Please request a new OTP.", false));
-  }
+  const submittedOtp = String(otp).trim();
+  let user = await User.findOne({ phone });
 
-  // Increment attempts counter
-  user.mobileOtpAttempts = (user.mobileOtpAttempts || 0) + 1;
+  if (isDummyTestPhone) {
+    if (submittedOtp !== DUMMY_TEST_OTP) {
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "Invalid OTP. Please check and try again.", false));
+    }
+    if (!user) {
+      user = new User({ phone });
+    }
+  } else {
+    if (!user || !user.mobileOtp) {
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "No OTP request found for this phone number. Please request a new OTP.", false));
+    }
 
-  if (user.mobileOtp !== String(otp).trim()) {
-    await user.save();
-    return res
-      .status(400)
-      .json(new ApiResponse(400, null, "Invalid OTP. Please check and try again.", false));
+    if (new Date() > new Date(user.mobileOtpExpires)) {
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "OTP has expired. Please request a new OTP.", false));
+    }
+
+    // Increment attempts counter
+    user.mobileOtpAttempts = (user.mobileOtpAttempts || 0) + 1;
+
+    if (user.mobileOtp !== submittedOtp) {
+      await user.save();
+      return res
+        .status(400)
+        .json(new ApiResponse(400, null, "Invalid OTP. Please check and try again.", false));
+    }
   }
 
   // OTP verified successfully -> clear OTP fields
